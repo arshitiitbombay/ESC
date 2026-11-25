@@ -9,7 +9,7 @@ void stage_if(CPUState& cpu, BusIF& bus, const ChipSpec& spec, const HazardContr
     // Default: bubble unless we pop a valid instruction
     cpu.if_id_next = IF_ID_Reg{}; 
 
-    if (hz.flush_fetch_q) {  //// CHecking if the fetch queu is to be flushed
+    if (hz.flush_fetch_q) {  //// Checking if the fetch queue is to be flushed
         fq.fifo.clear();
         fq.pending_burst.clear();
         fq.burst_pending  = false;

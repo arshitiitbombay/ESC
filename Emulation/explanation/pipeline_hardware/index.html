@@ -1,0 +1,744 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Viewer 1 — RISC-V ESC Pipeline &amp; Hardware Explorer</title>
+<style>
+  :root {
+    --bg: #0b1120;
+    --panel: #111827;
+    --panel2: #1e293b;
+    --border: #334155;
+    --text: #e2e8f0;
+    --muted: #94a3b8;
+    --blue: #38bdf8;
+    --green: #34d399;
+    --amber: #fbbf24;
+    --red: #f87171;
+    --purple: #a78bfa;
+    --teal: #2dd4bf;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg); color: var(--text); line-height: 1.45;
+  }
+  header {
+    display: flex; align-items: center; justify-content: space-between; gap: 16px;
+    padding: 14px 24px; background: var(--panel); border-bottom: 1px solid var(--border);
+  }
+  header h1 { margin: 0; font-size: 18px; font-weight: 700; color: #f8fafc; }
+  header .sub { font-size: 12px; color: var(--muted); }
+  .nav-links a {
+    color: var(--blue); text-decoration: none; font-size: 13px; margin-left: 14px;
+    padding: 6px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel2);
+  }
+  .nav-links a:hover { border-color: var(--blue); }
+
+  .toolbar {
+    display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 24px;
+    background: #0f172a; border-bottom: 1px solid var(--border); align-items: center;
+  }
+  .btn {
+    background: var(--panel2); color: var(--text); border: 1px solid var(--border);
+    padding: 6px 12px; border-radius: 6px; font-size: 12px; cursor: pointer; font-weight: 600;
+  }
+  .btn:hover { border-color: var(--blue); color: #fff; }
+  .btn.active { background: #0369a1; border-color: var(--blue); color: #fff; }
+  .btn.green { background: #065f46; border-color: var(--green); }
+  .btn.amber { background: #78350f; border-color: var(--amber); }
+
+  .main-grid {
+    display: grid; grid-template-columns: 1fr 410px; gap: 16px; padding: 16px 24px;
+  }
+  @media (max-width: 1180px) { .main-grid { grid-template-columns: 1fr; } }
+
+  .card {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 16px;
+    margin-bottom: 16px;
+  }
+  .card h2 {
+    margin: 0 0 10px 0; font-size: 15px; color: #f8fafc; display: flex;
+    align-items: center; justify-content: space-between;
+  }
+  .tag {
+    font-size: 11px; padding: 2px 8px; border-radius: 999px; background: var(--panel2);
+    border: 1px solid var(--border); color: var(--blue); font-weight: 600;
+  }
+
+  /* SVG Diagram */
+  .svg-wrap { width: 100%; overflow-x: auto; background: #090e1a; border-radius: 8px; border: 1px solid var(--border); }
+  svg { display: block; width: 100%; min-width: 860px; height: auto; }
+  .node { cursor: pointer; transition: filter 0.15s; }
+  .node:hover rect { stroke: #fff; stroke-width: 2.2; }
+  .node.selected rect { stroke: var(--amber); stroke-width: 2.8; filter: drop-shadow(0 0 8px rgba(251,191,36,0.45)); }
+  .wire { fill: none; stroke-width: 2; opacity: 0.78; transition: opacity 0.2s, stroke-width 0.2s; }
+  .wire.dim { opacity: 0.15; }
+  .wire.lit { opacity: 1; stroke-width: 3.2; }
+
+  /* Inspector */
+  .inspector-title { font-size: 16px; font-weight: 700; color: var(--amber); margin-bottom: 4px; }
+  .inspector-path { font-family: Consolas, monospace; font-size: 12px; color: var(--teal); margin-bottom: 10px; }
+  .inspector-desc { font-size: 13px; color: var(--text); margin-bottom: 12px; }
+  table.fields { width: 100%; border-collapse: collapse; font-size: 12px; }
+  table.fields th, table.fields td {
+    text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); vertical-align: top;
+  }
+  table.fields th { color: var(--muted); font-weight: 600; background: #0f172a; }
+  code { font-family: Consolas, monospace; color: var(--blue); font-size: 12px; }
+
+  /* Interactive Pipeline Stepper */
+  .pipe-grid {
+    display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-top: 10px;
+  }
+  .stage-box {
+    background: #0f172a; border: 1px solid var(--border); border-radius: 8px; padding: 10px;
+    min-height: 118px;
+  }
+  .stage-box h3 {
+    margin: 0 0 6px 0; font-size: 12px; color: var(--blue); border-bottom: 1px solid var(--border); padding-bottom: 4px;
+  }
+  .stage-insn { font-family: Consolas, monospace; font-size: 12px; font-weight: 700; color: #f8fafc; }
+  .stage-meta { font-size: 11px; color: var(--muted); margin-top: 4px; }
+  .badge-bubble { color: var(--amber); font-style: italic; }
+  .badge-stall { background: #78350f; color: #fde68a; padding: 1px 6px; border-radius: 4px; font-size: 10px; display: inline-block; margin-top: 4px; }
+  .badge-flush { background: #7f1d1d; color: #fecaca; padding: 1px 6px; border-radius: 4px; font-size: 10px; display: inline-block; margin-top: 4px; }
+  .badge-fwd   { background: #064e3b; color: #6ee7b7; padding: 1px 6px; border-radius: 4px; font-size: 10px; display: inline-block; margin-top: 4px; }
+
+  .reg-strip {
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 10px;
+  }
+  .reg-box {
+    background: #090e1a; border: 1px solid #334155; border-radius: 6px; padding: 8px; font-size: 11px;
+    font-family: Consolas, monospace;
+  }
+  .reg-box .rtitle { color: var(--purple); font-weight: 700; margin-bottom: 4px; }
+  .arch-regs {
+    display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; font-family: Consolas, monospace; font-size: 11px;
+  }
+  .arch-pill {
+    background: var(--panel2); border: 1px solid var(--border); border-radius: 5px; padding: 3px 8px;
+  }
+  .arch-pill.changed { border-color: var(--green); color: var(--green); }
+</style>
+</head>
+<body>
+
+<header>
+  <div>
+    <h1>Viewer 1: RISC-V ESC 5-Stage Pipeline &amp; Hardware Explorer</h1>
+    <div class="sub">Interactive block diagram of pure CPU (<code>cpu/</code>) + BusIF + Behavioural Peripherals &amp; Motor Plant (<code>hw_sim/</code>)</div>
+  </div>
+  <div class="nav-links">
+    <a href="../index.html">Explanation Hub</a>
+    <a href="../trace_analyzer/index.html">Viewer 2: CSV &amp; Trace Analyzer &rarr;</a>
+  </div>
+</header>
+
+<div class="toolbar">
+  <span style="font-size:12px;color:var(--muted);margin-right:6px;">Highlight Signal Path:</span>
+  <button class="btn active" onclick="setPath('all', this)">All Paths</button>
+  <button class="btn" onclick="setPath('data', this)">Normal Pipeline Flow</button>
+  <button class="btn" onclick="setPath('fwd', this)">EX/MEM Forwarding</button>
+  <button class="btn" onclick="setPath('hazard', this)">Stall / Branch / Trap Flush</button>
+  <button class="btn" onclick="setPath('esc', this)">PWM &rarr; Motor &rarr; ADC &rarr; IRQ Loop</button>
+</div>
+
+<div class="main-grid">
+  <div>
+    <div class="card">
+      <h2>
+        <span>Full SoC Architecture (Click any stage, pipeline register, or peripheral to inspect)</span>
+        <span class="tag">50 MHz CPU | 200 MHz PWM</span>
+      </h2>
+      <div class="svg-wrap">
+        <svg id="archSvg" viewBox="0 0 1120 620">
+          <defs>
+            <marker id="arrBlue" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+              <polygon points="0 0, 8 3, 0 6" fill="#38bdf8"/>
+            </marker>
+            <marker id="arrGreen" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+              <polygon points="0 0, 8 3, 0 6" fill="#34d399"/>
+            </marker>
+            <marker id="arrAmber" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+              <polygon points="0 0, 8 3, 0 6" fill="#fbbf24"/>
+            </marker>
+            <marker id="arrRed" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+              <polygon points="0 0, 8 3, 0 6" fill="#f87171"/>
+            </marker>
+          </defs>
+
+          <!-- CPU Boundary -->
+          <rect x="14" y="14" width="1092" height="330" rx="10" fill="#0f172a" stroke="#1e3a5f" stroke-width="2" stroke-dasharray="6 4"/>
+          <text x="28" y="34" fill="#38bdf8" font-size="12" font-weight="700">PURE RISC-V CPU CORE (cpu/) — RV32IM + Zicsr + Machine Trap + custom-0</text>
+
+          <!-- HW Boundary -->
+          <rect x="14" y="366" width="1092" height="240" rx="10" fill="#0d1520" stroke="#14532d" stroke-width="2" stroke-dasharray="6 4"/>
+          <text x="28" y="388" fill="#34d399" font-size="12" font-weight="700">SIMULATED HARDWARE &amp; MOTOR PLANT (hw_sim/) — Coupled via BusIF &amp; Interrupt Lines</text>
+
+          <!-- WIRES: Data Path -->
+          <path class="wire p-data" d="M 155 125 L 185 125" stroke="#38bdf8" marker-end="url(#arrBlue)"/>
+          <path class="wire p-data" d="M 225 125 L 255 125" stroke="#38bdf8" marker-end="url(#arrBlue)"/>
+          <path class="wire p-data" d="M 365 125 L 395 125" stroke="#38bdf8" marker-end="url(#arrBlue)"/>
+          <path class="wire p-data" d="M 435 125 L 465 125" stroke="#38bdf8" marker-end="url(#arrBlue)"/>
+          <path class="wire p-data" d="M 625 125 L 655 125" stroke="#38bdf8" marker-end="url(#arrBlue)"/>
+          <path class="wire p-data" d="M 695 125 L 725 125" stroke="#38bdf8" marker-end="url(#arrBlue)"/>
+          <path class="wire p-data" d="M 855 125 L 885 125" stroke="#38bdf8" marker-end="url(#arrBlue)"/>
+          <path class="wire p-data" d="M 925 125 L 955 125" stroke="#38bdf8" marker-end="url(#arrBlue)"/>
+
+          <!-- WB -> RegFile -> ID -->
+          <path class="wire p-data" d="M 1020 175 L 1020 220 L 585 220" stroke="#38bdf8" marker-end="url(#arrBlue)"/>
+          <path class="wire p-data" d="M 480 220 L 310 220 L 310 175" stroke="#38bdf8" marker-end="url(#arrBlue)"/>
+
+          <!-- Forwarding paths -->
+          <path class="wire p-fwd" d="M 675 75 L 675 52 L 545 52 L 545 75" stroke="#34d399" marker-end="url(#arrGreen)"/>
+          <path class="wire p-fwd" d="M 905 75 L 905 44 L 530 44 L 530 75" stroke="#34d399" marker-end="url(#arrGreen)"/>
+          <text x="585" y="40" fill="#34d399" font-size="10" font-weight="600">EX_MEM &amp; MEM_WB &rarr; EX Forwarding</text>
+
+          <!-- Hazard lines -->
+          <path class="wire p-hazard" d="M 290 290 L 95 290 L 95 175" stroke="#f87171" marker-end="url(#arrRed)"/>
+          <path class="wire p-hazard" d="M 350 270 L 350 175" stroke="#f87171" marker-end="url(#arrRed)"/>
+          <path class="wire p-hazard" d="M 415 270 L 415 175" stroke="#f87171" marker-end="url(#arrRed)"/>
+          <path class="wire p-hazard" d="M 590 270 L 590 175" stroke="#f87171" marker-end="url(#arrRed)"/>
+          <path class="wire p-hazard" d="M 990 175 L 990 295 L 490 295" stroke="#fbbf24" marker-end="url(#arrAmber)"/>
+
+          <!-- BusIF connections (IF <-> IMEM, MEM <-> BusSystem MMIO/DMEM) -->
+          <path class="wire p-data p-esc" d="M 95 175 L 95 415" stroke="#38bdf8" marker-end="url(#arrBlue)"/>
+          <path class="wire p-data p-esc" d="M 790 175 L 790 398" stroke="#38bdf8"/>
+          <!-- Horizontal Data/MMIO Bus (BusSystem) distributing MEM reads/writes -->
+          <path class="wire p-data p-esc" d="M 145 398 L 965 398" stroke="#38bdf8"/>
+          <path class="wire p-data" d="M 145 398 L 145 415" stroke="#38bdf8" marker-end="url(#arrBlue)"/>
+          <path class="wire p-data p-esc" d="M 355 398 L 355 415" stroke="#38bdf8" marker-end="url(#arrBlue)"/>
+          <path class="wire p-data p-esc" d="M 740 398 L 740 415" stroke="#38bdf8" marker-end="url(#arrBlue)"/>
+          <path class="wire p-data" d="M 965 398 L 965 415" stroke="#38bdf8" marker-end="url(#arrBlue)"/>
+          <text x="460" y="392" fill="#38bdf8" font-size="10" font-weight="600">MEM Stage &rarr; BusIF / MMIO Bus (DMEM, PWM3PH, ADC, Timers/GPIO)</text>
+
+          <!-- IRQ lines from peripherals to WB -->
+          <path class="wire p-esc" d="M 795 415 L 795 355 L 1055 355 L 1055 175" stroke="#fbbf24" marker-end="url(#arrAmber)"/>
+          <text x="805" y="351" fill="#fbbf24" font-size="10" font-weight="600">IRQ Lines (OCP 16, ADC_EOC 17, COMM 18, PWM 19, MTI 7)</text>
+
+          <!-- ESC Closed Loop inside hw_sim -->
+          <path class="wire p-esc" d="M 455 455 L 495 455" stroke="#34d399" marker-end="url(#arrGreen)"/>
+          <path class="wire p-esc" d="M 655 455 L 695 455" stroke="#34d399" marker-end="url(#arrGreen)"/>
+          <path class="wire p-esc" d="M 455 505 L 695 505" stroke="#fbbf24" marker-end="url(#arrAmber)"/>
+          <text x="515" y="500" fill="#fbbf24" font-size="10">HW ADC_TRIG (valley=0)</text>
+          <!-- OCP Fault Trip directly from MotorPlant (x=575) back to PWM3PH (x=375) -->
+          <path class="wire p-esc" d="M 575 495 L 575 552 L 375 552 L 375 520" stroke="#f87171" marker-end="url(#arrRed)"/>
+          <text x="395" y="568" fill="#f87171" font-size="10">MotorPlant OCP Fault Trip (|I| &ge; limit &rarr; Hi-Z)</text>
+
+          <!-- CPU Stage Nodes -->
+          <g class="node" data-id="stage_if" onclick="selectNode('stage_if')">
+            <rect x="30" y="75" width="125" height="100" rx="8" fill="#172554" stroke="#38bdf8" stroke-width="1.6"/>
+            <text x="92" y="98" text-anchor="middle" fill="#f8fafc" font-size="12" font-weight="700">1. IF Stage</text>
+            <text x="92" y="116" text-anchor="middle" fill="#93c5fd" font-size="10">Fetch Buffer FIFO</text>
+            <text x="92" y="132" text-anchor="middle" fill="#93c5fd" font-size="10">(burst = 4 words)</text>
+            <text x="92" y="158" text-anchor="middle" fill="#38bdf8" font-size="10">stage_if.cpp</text>
+          </g>
+
+          <g class="node" data-id="if_id" onclick="selectNode('if_id')">
+            <rect x="185" y="75" width="40" height="100" rx="5" fill="#2e1065" stroke="#a78bfa" stroke-width="1.6"/>
+            <text x="205" y="125" text-anchor="middle" fill="#ddd6fe" font-size="11" font-weight="700" transform="rotate(-90 205 125)">IF_ID_Reg</text>
+          </g>
+
+          <g class="node" data-id="stage_id" onclick="selectNode('stage_id')">
+            <rect x="255" y="75" width="110" height="100" rx="8" fill="#172554" stroke="#38bdf8" stroke-width="1.6"/>
+            <text x="310" y="98" text-anchor="middle" fill="#f8fafc" font-size="12" font-weight="700">2. ID Stage</text>
+            <text x="310" y="116" text-anchor="middle" fill="#93c5fd" font-size="10">RV32IM + Zicsr</text>
+            <text x="310" y="132" text-anchor="middle" fill="#93c5fd" font-size="10">Imm + Illegal Chk</text>
+            <text x="310" y="158" text-anchor="middle" fill="#38bdf8" font-size="10">stage_id.cpp</text>
+          </g>
+
+          <g class="node" data-id="id_ex" onclick="selectNode('id_ex')">
+            <rect x="395" y="75" width="40" height="100" rx="5" fill="#2e1065" stroke="#a78bfa" stroke-width="1.6"/>
+            <text x="415" y="125" text-anchor="middle" fill="#ddd6fe" font-size="11" font-weight="700" transform="rotate(-90 415 125)">ID_EX_Reg</text>
+          </g>
+
+          <g class="node" data-id="stage_ex" onclick="selectNode('stage_ex')">
+            <rect x="465" y="75" width="160" height="100" rx="8" fill="#172554" stroke="#38bdf8" stroke-width="1.6"/>
+            <text x="545" y="95" text-anchor="middle" fill="#f8fafc" font-size="12" font-weight="700">3. EX Stage</text>
+            <text x="545" y="112" text-anchor="middle" fill="#93c5fd" font-size="10">ALU | MULDIV | CSR</text>
+            <text x="545" y="128" text-anchor="middle" fill="#34d399" font-size="10">Custom-0 DSP Accel</text>
+            <text x="545" y="144" text-anchor="middle" fill="#fbbf24" font-size="10">Branch + Fwd Latch</text>
+            <text x="545" y="162" text-anchor="middle" fill="#38bdf8" font-size="10">stage_ex.cpp + ex/*</text>
+          </g>
+
+          <g class="node" data-id="ex_mem" onclick="selectNode('ex_mem')">
+            <rect x="655" y="75" width="40" height="100" rx="5" fill="#2e1065" stroke="#a78bfa" stroke-width="1.6"/>
+            <text x="675" y="125" text-anchor="middle" fill="#ddd6fe" font-size="11" font-weight="700" transform="rotate(-90 675 125)">EX_MEM_Reg</text>
+          </g>
+
+          <g class="node" data-id="stage_mem" onclick="selectNode('stage_mem')">
+            <rect x="725" y="75" width="130" height="100" rx="8" fill="#172554" stroke="#38bdf8" stroke-width="1.6"/>
+            <text x="790" y="98" text-anchor="middle" fill="#f8fafc" font-size="12" font-weight="700">4. MEM Stage</text>
+            <text x="790" y="116" text-anchor="middle" fill="#93c5fd" font-size="10">Align Check + Wait</text>
+            <text x="790" y="132" text-anchor="middle" fill="#93c5fd" font-size="10">DMEM &amp; MMIO R/W</text>
+            <text x="790" y="158" text-anchor="middle" fill="#38bdf8" font-size="10">stage_mem.cpp</text>
+          </g>
+
+          <g class="node" data-id="mem_wb" onclick="selectNode('mem_wb')">
+            <rect x="885" y="75" width="40" height="100" rx="5" fill="#2e1065" stroke="#a78bfa" stroke-width="1.6"/>
+            <text x="905" y="125" text-anchor="middle" fill="#ddd6fe" font-size="11" font-weight="700" transform="rotate(-90 905 125)">MEM_WB_Reg</text>
+          </g>
+
+          <g class="node" data-id="stage_wb" onclick="selectNode('stage_wb')">
+            <rect x="955" y="75" width="130" height="100" rx="8" fill="#172554" stroke="#38bdf8" stroke-width="1.6"/>
+            <text x="1020" y="98" text-anchor="middle" fill="#f8fafc" font-size="12" font-weight="700">5. WB &amp; Trap</text>
+            <text x="1020" y="116" text-anchor="middle" fill="#93c5fd" font-size="10">Commit Reg &amp; CSR</text>
+            <text x="1020" y="132" text-anchor="middle" fill="#fbbf24" font-size="10">Vectored IRQ / MRET</text>
+            <text x="1020" y="158" text-anchor="middle" fill="#38bdf8" font-size="10">stage_wb.cpp</text>
+          </g>
+
+          <!-- RegFile + Hazard Unit -->
+          <g class="node" data-id="regfile" onclick="selectNode('regfile')">
+            <rect x="480" y="198" width="105" height="44" rx="6" fill="#1e293b" stroke="#64748b" stroke-width="1.5"/>
+            <text x="532" y="217" text-anchor="middle" fill="#f8fafc" font-size="11" font-weight="700">RegFile x0..x31</text>
+            <text x="532" y="233" text-anchor="middle" fill="#94a3b8" font-size="10">+ CSRState</text>
+          </g>
+
+          <g class="node" data-id="hazard_unit" onclick="selectNode('hazard_unit')">
+            <rect x="290" y="265" width="200" height="62" rx="8" fill="#450a0a" stroke="#f87171" stroke-width="1.6"/>
+            <text x="390" y="286" text-anchor="middle" fill="#fecaca" font-size="12" font-weight="700">Hazard &amp; Fwd Unit</text>
+            <text x="390" y="303" text-anchor="middle" fill="#fca5a5" font-size="10">Load-Use Stall | Branch Flush</text>
+            <text x="390" y="317" text-anchor="middle" fill="#f87171" font-size="10">hazard_unit.cpp</text>
+          </g>
+
+          <!-- HW_SIM Nodes -->
+          <g class="node" data-id="mem_ram_rom" onclick="selectNode('mem_ram_rom')">
+            <rect x="30" y="415" width="145" height="105" rx="8" fill="#1e293b" stroke="#38bdf8" stroke-width="1.5"/>
+            <text x="102" y="438" text-anchor="middle" fill="#f8fafc" font-size="12" font-weight="700">IMEM &amp; DMEM</text>
+            <text x="102" y="456" text-anchor="middle" fill="#94a3b8" font-size="10">64 KB + 64 KB</text>
+            <text x="102" y="472" text-anchor="middle" fill="#94a3b8" font-size="10">0x0000 / 0x2000</text>
+            <text x="102" y="502" text-anchor="middle" fill="#38bdf8" font-size="10">mem_ram_rom.cpp</text>
+          </g>
+
+          <g class="node" data-id="bus_system" onclick="selectNode('bus_system')">
+            <rect x="850" y="415" width="230" height="105" rx="8" fill="#1e293b" stroke="#38bdf8" stroke-width="1.5"/>
+            <text x="965" y="438" text-anchor="middle" fill="#f8fafc" font-size="12" font-weight="700">BusSystem + Timers/GPIO</text>
+            <text x="965" y="456" text-anchor="middle" fill="#94a3b8" font-size="10">0x4000_0000: MTIME/CMP</text>
+            <text x="965" y="472" text-anchor="middle" fill="#94a3b8" font-size="10">0x4000_3000: COMM_TMR</text>
+            <text x="965" y="488" text-anchor="middle" fill="#94a3b8" font-size="10">0x4000_4000: GPIO + UART</text>
+            <text x="965" y="506" text-anchor="middle" fill="#38bdf8" font-size="10">bus_system.cpp</text>
+          </g>
+
+          <g class="node" data-id="periph_pwm" onclick="selectNode('periph_pwm')">
+            <rect x="295" y="415" width="160" height="105" rx="8" fill="#064e3b" stroke="#34d399" stroke-width="1.6"/>
+            <text x="375" y="438" text-anchor="middle" fill="#f8fafc" font-size="12" font-weight="700">PWM3PH Generator</text>
+            <text x="375" y="456" text-anchor="middle" fill="#a7f3d0" font-size="10">0x4000_1000 (200 MHz)</text>
+            <text x="375" y="472" text-anchor="middle" fill="#a7f3d0" font-size="10">DeadTime + Hi-Z Mask</text>
+            <text x="375" y="488" text-anchor="middle" fill="#fbbf24" font-size="10">HW OCP Fault Shutdown</text>
+            <text x="375" y="506" text-anchor="middle" fill="#34d399" font-size="10">periph_pwm.cpp</text>
+          </g>
+
+          <g class="node" data-id="motor_plant" onclick="selectNode('motor_plant')">
+            <rect x="495" y="415" width="160" height="80" rx="8" fill="#064e3b" stroke="#34d399" stroke-width="1.6"/>
+            <text x="575" y="438" text-anchor="middle" fill="#f8fafc" font-size="12" font-weight="700">MotorPlant (abc)</text>
+            <text x="575" y="455" text-anchor="middle" fill="#a7f3d0" font-size="10">PMSM / BLDC Toggle</text>
+            <text x="575" y="471" text-anchor="middle" fill="#a7f3d0" font-size="10">Body Diodes + Hi-Z BEMF</text>
+            <text x="575" y="486" text-anchor="middle" fill="#34d399" font-size="10">motor_plant.cpp</text>
+          </g>
+
+          <g class="node" data-id="periph_adc" onclick="selectNode('periph_adc')">
+            <rect x="695" y="415" width="135" height="105" rx="8" fill="#064e3b" stroke="#34d399" stroke-width="1.6"/>
+            <text x="762" y="438" text-anchor="middle" fill="#f8fafc" font-size="12" font-weight="700">8-Ch SAR ADC</text>
+            <text x="762" y="456" text-anchor="middle" fill="#a7f3d0" font-size="10">0x4000_2000</text>
+            <text x="762" y="472" text-anchor="middle" fill="#a7f3d0" font-size="10">Gaussian Noise + Bins</text>
+            <text x="762" y="488" text-anchor="middle" fill="#fbbf24" font-size="10">Delay &rarr; IRQ_ADC_EOC</text>
+            <text x="762" y="506" text-anchor="middle" fill="#34d399" font-size="10">periph_adc.cpp</text>
+          </g>
+        </svg>
+      </div>
+    </div>
+
+    <!-- Interactive Pipeline Stepper -->
+    <div class="card">
+      <h2>
+        <span>Interactive Cycle-by-Cycle Pipeline Visualizer</span>
+        <span class="tag" id="simCycleBadge">Cycle 0</span>
+      </h2>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px;">
+        <select id="scenarioSelect" class="btn" onchange="loadScenario()">
+          <option value="fwd_load">Scenario A: EX Forwarding + 1-Cycle Load-Use Stall + MUL (Test 1)</option>
+          <option value="branch">Scenario B: Taken Branch + 2-Cycle Flush Penalty (Test 2)</option>
+          <option value="irq">Scenario C: Vectored IRQ_ADC_EOC &rarr; ISR &rarr; MRET (Test 3 / Test 8)</option>
+        </select>
+        <button class="btn green" onclick="stepSim()">Step +1 Cycle</button>
+        <button class="btn" id="playBtn" onclick="togglePlay()">Auto-Play</button>
+        <button class="btn amber" onclick="loadScenario()">Reset</button>
+      </div>
+
+      <div class="pipe-grid" id="pipeGrid"></div>
+      <div class="reg-strip" id="regStrip"></div>
+      <div class="arch-regs" id="archRegs"></div>
+    </div>
+  </div>
+
+  <!-- Right-hand Inspector Drawer -->
+  <div>
+    <div class="card" style="position:sticky;top:16px;">
+      <h2><span>Component Inspector</span><span class="tag" id="inspTag">Click a Block</span></h2>
+      <div id="inspectorBody"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+const BLOCKS = {
+  stage_if: {
+    tag: "CPU Stage 1", title: "Instruction Fetch (IF) & Prefetch Buffer",
+    path: "cpu/src/stage_if.cpp",
+    desc: "Manages FetchUnitState FIFO to hide multi-cycle IMEM latency via sequential burst reads (imem_burst_words). On branch or trap flush, clears FIFO & restarts from redirect_pc.",
+    fields: [
+      ["fetch_pc", "uint32_t", "Next sequential address to request from IMEM"],
+      ["imem_wait_left", "int", "Countdown for active multi-cycle IMEM burst"],
+      ["fifo[]", "FetchEntry[]", "Prefetched instruction queue (depth = fetch_buffer_depth)"],
+      ["Output -> IF_ID", "IF_ID_Reg", "valid, pc, pc_plus4, insn, exc_valid, exc_code"]
+    ]
+  },
+  if_id: {
+    tag: "Pipeline Reg 1", title: "IF_ID_Reg (Fetch -> Decode)",
+    path: "cpu/include/pipeline_regs.hpp",
+    desc: "Latches the fetched 32-bit instruction word and PC between IF and ID. Held steady on freeze_if_id; zeroed to bubble on flush_if_id.",
+    fields: [
+      ["valid", "bool", "false = pipeline bubble/NOP"],
+      ["pc", "uint32_t", "Address of fetched instruction (used by AUIPC, branches, mepc)"],
+      ["pc_plus4", "uint32_t", "pc + 4 (link value for JAL/JALR)"],
+      ["insn", "uint32_t", "Raw 32-bit RISC-V instruction word"],
+      ["exc_valid / code", "bool / u32", "Fetch misalignment or bus fault"]
+    ]
+  },
+  stage_id: {
+    tag: "CPU Stage 2", title: "Instruction Decode (ID)",
+    path: "cpu/src/stage_id.cpp",
+    desc: "Decodes RV32I, RV32M, Zicsr, MRET/WFI, and custom-0 opcodes. Reconstructs I/S/B/U/J immediates, reads RegFile (x[rs1], x[rs2]), assigns ex_cycles from chip_spec.txt, and flags illegal opcodes.",
+    fields: [
+      ["id_peek_sources()", "Hazard hook", "Combinationally exposes rs1/rs2 usage for load-use detection"],
+      ["FENCE handling", "NOP", "Treated as harmless 1-cycle NOP on single in-order core"],
+      ["Output -> ID_EX", "ID_EX_Reg", "Control enums, rv1, rv2, imm, rs1, rs2, rd, ex_cycles"]
+    ]
+  },
+  id_ex: {
+    tag: "Pipeline Reg 2", title: "ID_EX_Reg (Decode -> Execute)",
+    path: "cpu/include/pipeline_regs.hpp",
+    desc: "Largest inter-stage register. Carries operands, immediate, register indices (needed by Forwarding Unit), decoded control signals, and exception status.",
+    fields: [
+      ["opcode, funct3, funct7", "uint8_t", "Instruction sub-opcodes (used by custom-0 EX dispatcher)"],
+      ["rs1, rs2, rd", "uint8_t", "Register indices for EX_MEM/MEM_WB forwarding muxes"],
+      ["rv1, rv2, imm", "uint32_t", "Register operands (updated in-place on multi-cycle stall) & imm"],
+      ["alu_op, branch_op, mem_op", "enums", "Decoded EX/MEM operations"],
+      ["csr_op, csr_addr", "CsrOp, u16", "CSR instruction type & 12-bit CSR address"],
+      ["wb_en, is_custom, ex_cycles", "bool, int", "Writeback enable, custom-0 flag, latency count"]
+    ]
+  },
+  stage_ex: {
+    tag: "CPU Stage 3", title: "Execute (EX) & Pluggable Accelerators",
+    path: "cpu/src/stage_ex.cpp + cpu/src/ex/*.cpp",
+    desc: "Applies forwarding muxes, latches forwarded operands during multi-cycle stalls, resolves branches/JAL/JALR, and dispatches to ex_alu.cpp, ex_muldiv.cpp, ex_csr.cpp, or ex_accel_dsp.cpp.",
+    fields: [
+      ["ex_alu.cpp", "1 cycle", "ADD, SUB, SLL, SLT, SLTU, XOR, SRL, SRA, OR, AND"],
+      ["ex_muldiv.cpp", "2 / 32 cyc", "MUL, MULH*, DIV*, REM*"],
+      ["ex_csr.cpp", "1 cycle", "Reads CSR & computes CSR write payload (committed in WB)"],
+      ["ex_accel_dsp.cpp", "1 cycle", "custom-0 (0x0B): Q15_MUL, Q15_SIMD2, SAT_S16"]
+    ]
+  },
+  ex_mem: {
+    tag: "Pipeline Reg 3", title: "EX_MEM_Reg (Execute -> Memory)",
+    path: "cpu/include/pipeline_regs.hpp",
+    desc: "Transfers computed ALU/accelerator results, effective load/store address, forwarded store data, and deferred CSR writes to MEM.",
+    fields: [
+      ["rd, wb_en", "u8, bool", "Destination register & writeback enable"],
+      ["alu_res", "uint32_t", "ALU/Accel result OR Load/Store effective byte address"],
+      ["mem_op, mem_wdata, is_load", "MemOp, u32, bool", "Load/store operation & forwarded rs2 value"],
+      ["csr_op, csr_addr, csr_wdata", "CsrOp, u16, u32", "Deferred CSR write payload for precise commit in WB"]
+    ]
+  },
+  stage_mem: {
+    tag: "CPU Stage 4", title: "Memory Access (MEM)",
+    path: "cpu/src/stage_mem.cpp",
+    desc: "Checks halfword/word alignment, accesses DMEM or MMIO via BusIF, handles multi-cycle wait states (mem_busy), suppresses speculative writes on wb_redirect, and sign/zero-extends loads.",
+    fields: [
+      ["Alignment Trap", "EXC 4 / 6", "Traps misaligned LH/LHU/SH or LW/SW before touching bus"],
+      ["mem_active / left", "bool / int", "Stalls IF/ID/EX while waiting on slow RAM/MMIO"],
+      ["Speculative Guard", "wb_redirect", "Cancels store if WB took an exception or IRQ on same cycle"]
+    ]
+  },
+  mem_wb: {
+    tag: "Pipeline Reg 4", title: "MEM_WB_Reg (Memory -> Writeback)",
+    path: "cpu/include/pipeline_regs.hpp",
+    desc: "Final pipeline register carrying architectural writeback data, CSR commit payload, and precise exception flags into WB.",
+    fields: [
+      ["pc, insn", "uint32_t", "Committed PC (saved to mepc if exception occurs)"],
+      ["rd, wb_en, wb_data", "u8, bool, u32", "Final muxed data written to RegFile[rd]"],
+      ["csr_write, csr_wdata", "bool, u32", "Atomic CSR update committed on non-faulting retire"],
+      ["exc_valid, exc_code", "bool, u32", "Precise synchronous exception status"]
+    ]
+  },
+  stage_wb: {
+    tag: "CPU Stage 5", title: "Writeback (WB) & Vectored Interrupt Controller",
+    path: "cpu/src/stage_wb.cpp",
+    desc: "Commits RegFile & CSRs, increments minstret, handles MRET/WFI, and samples external IRQ lines. Jumps directly to mtvec_base + 4*irq_id in vectored mode.",
+    fields: [
+      ["IRQ Priority", "16 > 17 > 18 > 19 > 7 > 20", "FAULT_OCP > ADC_EOC > COMM_TMR > PWM_RELOAD > MTI > THROTTLE"],
+      ["mepc saving", "oldest_uncommitted_pc", "Saves exact PC of next uncommitted instruction (never skips)"],
+      ["EBREAK halt", "halt_on_ebreak", "Cleanly stops emulator testbench"]
+    ]
+  },
+  regfile: {
+    tag: "Architectural State", title: "Register File (x0..x31) & CSRState",
+    path: "cpu/include/pipeline_regs.hpp",
+    desc: "32 x 32-bit GPRs (x0 hardwired to 0) plus Machine-mode CSRs. WB writes on the first half of the cycle so ID sees fresh writes.",
+    fields: [
+      ["mstatus (0x300)", "CSR", "Bit 3 = MIE (global IRQ enable), Bit 7 = MPIE"],
+      ["mie / mip (0x304/344)", "CSR", "Per-IRQ enable mask & live pending flags"],
+      ["mtvec (0x305)", "CSR", "Trap vector base (mode bit 0 = 1 enables vectored jumps)"],
+      ["mepc / mcause", "CSR", "Return address & trap cause (bit 31 = 1 for IRQ)"],
+      ["mcycle / minstret", "64-bit CSR", "Hardware cycle counter & retired instruction counter"]
+    ]
+  },
+  hazard_unit: {
+    tag: "Control Logic", title: "Hazard & Forwarding Unit",
+    path: "cpu/src/hazard_unit.cpp",
+    desc: "Resolves RAW data hazards via EX_MEM->EX and MEM_WB->EX forwarding, inserts 1-cycle bubble on Load-Use, and coordinates multi-cycle stalls and branch/trap flushes.",
+    fields: [
+      ["Priority 1", "wb_redirect", "Flushes FetchQ, IF_ID, ID_EX, EX_MEM, MEM_WB; redirects PC"],
+      ["Priority 2", "mem_busy", "Freezes FetchPop, IF_ID, ID_EX, EX_MEM; bubbles MEM_WB"],
+      ["Priority 3", "ex_busy", "Freezes FetchPop, IF_ID, ID_EX; bubbles EX_MEM"],
+      ["Priority 4", "branch_taken", "Flushes FetchQ, IF_ID, ID_EX (2-cycle penalty)"],
+      ["Priority 5", "load_use", "Freezes FetchPop, IF_ID; bubbles ID_EX (1-cycle stall)"]
+    ]
+  },
+  mem_ram_rom: {
+    tag: "hw_sim Memory", title: "MemRamRom (64 KB IMEM + 64 KB DMEM)",
+    path: "hw_sim/src/mem_ram_rom.cpp",
+    desc: "Little-endian byte-addressable instruction and data memories with configurable burst and read/write wait states.",
+    fields: [
+      ["IMEM", "0x0000_0000..FFFF", "64 KB instruction store (burst reads into IF FIFO)"],
+      ["DMEM", "0x2000_0000..FFFF", "64 KB data RAM (byte, halfword, word R/W)"]
+    ]
+  },
+  periph_pwm: {
+    tag: "hw_sim Peripheral", title: "PWM3PH Generator (0x4000_1000)",
+    path: "hw_sim/src/periph_pwm.cpp",
+    desc: "Center-aligned up/down PWM running at cpu_clk * pwm_clk_mult (200 MHz default). Includes dead-time state machine, 6-bit Hi-Z OUT_MASK for BLDC, valley ADC trigger, and 0-cycle OCP shutdown.",
+    fields: [
+      ["PWM_CTRL (+0x00)", "R/W", "[0] EN, [1] MODE, [2] ADC_TRIG_EN, [3] FAULT_CLR"],
+      ["PWM_PERIOD (+0x04)", "R/W", "ARR top count (1250 @ 200 MHz = 80 kHz center-aligned)"],
+      ["PWM_DUTY_A/B/C", "R/W", "Shadow-buffered compare registers latched at valley (0)"],
+      ["PWM_OUT_MASK (+0x18)", "R/W", "[5:0] = {CH,CL,BH,BL,AH,AL} (00 puts BLDC phase Hi-Z)"]
+    ]
+  },
+  motor_plant: {
+    tag: "hw_sim Physics", title: "3-Phase Inverter + Unified abc Motor Plant",
+    path: "hw_sim/src/motor_plant.cpp",
+    desc: "Solves 3-phase abc RL + Back-EMF + body-diode freewheeling + mechanical ODEs. 1-line toggle switches sinusoidal PMSM vs 120-deg trapezoidal BLDC.",
+    fields: [
+      ["motor_type", "0=PMSM / 1=BLDC", "Switches sinusoidal vs trapezoidal BEMF shape g(theta_e)"],
+      ["Hi-Z Floating Phase", "v_f = V_n + e_f", "When phase current decays to 0 under Hi-Z, yields authentic BEMF"],
+      ["ocp_trip", "max(|i|) >= limit", "Trips PWM3PH hardware fault immediately"]
+    ]
+  },
+  periph_adc: {
+    tag: "hw_sim Peripheral", title: "8-Channel SAR ADC (0x4000_2000)",
+    path: "hw_sim/src/periph_adc.cpp",
+    desc: "No analog LPF (CPU runs digital LPF). Samples analog currents & voltages on PWM trigger, adds Gaussian noise, quantizes to 12-bit bins, and delays EOC IRQ by active_channels * conv_cycles.",
+    fields: [
+      ["CH0..CH2", "Ia, Ib, Ic", "12-bit bins over [-adc_i_max, +adc_i_max] (midpoint 2048)"],
+      ["CH3 / CH4..6", "Vbus / Va,Vb,Vc", "12-bit bins over [0, adc_v_max] + hardware ZC comparators"],
+      ["shunt_mode", "INLINE / LOW_SIDE", "LOW_SIDE reads 0 A if corresponding low-side gate is OFF"]
+    ]
+  },
+  bus_system: {
+    tag: "hw_sim SoC Bus", title: "BusSystem, Timers & GPIO (0x4000_0000..4000)",
+    path: "hw_sim/src/bus_system.cpp",
+    desc: "Routes CPU BusIF transactions to IMEM, DMEM, SYS_TIMER (MTIME/MTIMECMP), PWM3PH, ADC, COMM_TMR, and PORTS_IO (GPIO + UART), and aggregates IRQ lines.",
+    fields: [
+      ["0x4000_0000", "SYS_TIMER", "64-bit MTIME & MTIMECMP (fires IRQ_MTI cause 7)"],
+      ["0x4000_3000", "COMM_TMR", "Capture/delay countdown timer for BLDC 30-deg commutation"],
+      ["0x4000_4000", "PORTS_IO", "16-pin GPIO, UART_TX_DATA, and testbench W1C IRQ lines"]
+    ]
+  }
+};
+
+function selectNode(id) {
+  document.querySelectorAll('.node').forEach(n => n.classList.remove('selected'));
+  const el = document.querySelector(`.node[data-id="${id}"]`);
+  if (el) el.classList.add('selected');
+  const b = BLOCKS[id];
+  if (!b) return;
+  document.getElementById('inspTag').textContent = b.tag;
+  let rows = b.fields.map(f => `<tr><td><code>${f[0]}</code></td><td><code>${f[1]}</code></td><td>${f[2]}</td></tr>`).join('');
+  document.getElementById('inspectorBody').innerHTML = `
+    <div class="inspector-title">${b.title}</div>
+    <div class="inspector-path">${b.path}</div>
+    <div class="inspector-desc">${b.desc}</div>
+    <table class="fields">
+      <thead><tr><th>Item / Field</th><th>Type / Addr</th><th>Details</th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table>
+  `;
+}
+
+function setPath(mode, btn) {
+  document.querySelectorAll('.toolbar .btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  document.querySelectorAll('.wire').forEach(w => {
+    w.classList.remove('dim', 'lit');
+    if (mode === 'all') return;
+    if (w.classList.contains('p-' + mode)) w.classList.add('lit');
+    else w.classList.add('dim');
+  });
+}
+
+// =============================================================================
+// Interactive Cycle-by-Cycle Pipeline Stepper
+// =============================================================================
+const SCENARIOS = {
+  fwd_load: [
+    { cyc: 1, stages: ["ADDI x2, x0, 10", "bubble", "bubble", "bubble", "bubble"],
+      notes: ["PC=0x00 fetched","","", "", ""],
+      regs: { IF_ID:"valid=1 insn=ADDI x2", ID_EX:"bubble", EX_MEM:"bubble", MEM_WB:"bubble" },
+      arch: { x2:"0", x3:"0", x5:"0", x7:"0", x8:"0" } },
+    { cyc: 2, stages: ["ADDI x3, x0, 3", "ADDI x2, x0, 10", "bubble", "bubble", "bubble"],
+      notes: ["PC=0x04","rd=x2 imm=10","","", ""],
+      regs: { IF_ID:"PC=0x04 ADDI x3", ID_EX:"rd=2 imm=10 ADD", EX_MEM:"bubble", MEM_WB:"bubble" },
+      arch: { x2:"0", x3:"0", x5:"0", x7:"0", x8:"0" } },
+    { cyc: 3, stages: ["ADD x4, x2, x3", "ADDI x3, x0, 3", "ADDI x2, x0, 10", "bubble", "bubble"],
+      notes: ["PC=0x08","rd=x3 imm=3","EX: 0+10 = 10","", ""],
+      regs: { IF_ID:"PC=0x08 ADD x4", ID_EX:"rd=3 imm=3 ADD", EX_MEM:"rd=2 res=10", MEM_WB:"bubble" },
+      arch: { x2:"0", x3:"0", x5:"0", x7:"0", x8:"0" } },
+    { cyc: 4, stages: ["MUL x5, x4, x3", "ADD x4, x2, x3", "ADDI x3, x0, 3", "ADDI x2, x0, 10", "bubble"],
+      notes: ["PC=0x0C","rs1=x2 rs2=x3","EX: 0+3 = 3","MEM passthrough", ""],
+      regs: { IF_ID:"PC=0x0C MUL x5", ID_EX:"rs1=2 rs2=3 rd=4", EX_MEM:"rd=3 res=3", MEM_WB:"rd=2 data=10" },
+      arch: { x2:"0", x3:"0", x5:"0", x7:"0", x8:"0" } },
+    { cyc: 5, stages: ["LW x7, 0(x1)", "MUL x5, x4, x3", "ADD x4, x2, x3", "ADDI x3, x0, 3", "ADDI x2, x0, 10"],
+      notes: ["PC=0x10","rs1=x4 rs2=x3","EX_MEM->x3, MEM_WB->x2 | FWD","MEM passthrough", "WB commits x2=10"],
+      regs: { IF_ID:"PC=0x10 LW x7", ID_EX:"rs1=4 rs2=3 MUL(2cyc)", EX_MEM:"rd=4 res=13", MEM_WB:"rd=3 data=3" },
+      arch: { x2:"10*", x3:"0", x5:"0", x7:"0", x8:"0" } },
+    { cyc: 6, stages: ["ADD x8, x7, x3 [STALL]", "LW x7, 0(x1)", "MUL x5 (cyc 1/2) [EX BUSY]", "ADD x4, x2, x3", "ADDI x3, x0, 3"],
+      notes: ["Frozen","Frozen","Latches x4=13,x3=3 | STALL","EX_MEM->bubble", "WB commits x3=3"],
+      regs: { IF_ID:"HELD: LW x7", ID_EX:"HELD: MUL rv1=13 rv2=3", EX_MEM:"bubble", MEM_WB:"rd=4 data=13" },
+      arch: { x2:"10", x3:"3*", x5:"0", x7:"0", x8:"0" } },
+    { cyc: 7, stages: ["ADD x8, x7, x3", "LW x7, 0(x1)", "MUL x5 (cyc 2/2)", "bubble", "ADD x4, x2, x3"],
+      notes: ["PC=0x14","rd=x7 is_load","EX: 13*3 = 39","bubble", "WB commits x4=13"],
+      regs: { IF_ID:"PC=0x14 ADD x8", ID_EX:"rd=7 LW", EX_MEM:"rd=5 res=39", MEM_WB:"bubble" },
+      arch: { x2:"10", x3:"3", x4:"13*", x5:"0", x7:"0", x8:"0" } },
+    { cyc: 8, stages: ["EBREAK [STALL]", "ADD x8, x7, x3 [STALL]", "LW x7, 0(x1)", "MUL x5, x4, x3", "bubble"],
+      notes: ["FetchPop frozen","LOAD-USE STALL on x7!","Addr=0x20000000","MEM passthrough", "bubble"],
+      regs: { IF_ID:"HELD: ADD x8", ID_EX:"bubble (Load-Use)", EX_MEM:"rd=7 addr=0x20000000", MEM_WB:"rd=5 data=39" },
+      arch: { x2:"10", x3:"3", x4:"13", x5:"0", x7:"0", x8:"0" } },
+    { cyc: 9, stages: ["EBREAK", "ADD x8, x7, x3", "bubble", "LW x7, 0(x1)", "MUL x5, x4, x3"],
+      notes: ["PC=0x18","rs1=x7 rs2=x3","bubble","DMEM read -> 39", "WB commits x5=39"],
+      regs: { IF_ID:"PC=0x18 EBREAK", ID_EX:"rs1=7 rs2=3 ADD", EX_MEM:"bubble", MEM_WB:"rd=7 data=39" },
+      arch: { x2:"10", x3:"3", x4:"13", x5:"39*", x7:"0", x8:"0" } },
+    { cyc: 10, stages: ["...", "EBREAK", "ADD x8, x7, x3", "bubble", "LW x7, 0(x1)"],
+      notes: ["","exc=BREAKPOINT","MEM_WB->x7=39 | FWD","bubble", "WB commits x7=39"],
+      regs: { IF_ID:"...", ID_EX:"EBREAK", EX_MEM:"rd=8 res=42", MEM_WB:"bubble" },
+      arch: { x2:"10", x3:"3", x4:"13", x5:"39", x7:"39*", x8:"0" } },
+    { cyc: 11, stages: ["...", "...", "EBREAK", "ADD x8, x7, x3", "bubble"],
+      notes: ["","","","MEM passthrough", ""],
+      regs: { IF_ID:"...", ID_EX:"...", EX_MEM:"EBREAK", MEM_WB:"rd=8 data=42" },
+      arch: { x2:"10", x3:"3", x4:"13", x5:"39", x7:"39", x8:"42*" } }
+  ],
+  branch: [
+    { cyc: 1, stages: ["BNE x1, x0, -8", "ADDI x1, x1, -1", "ADD x2, x2, x1", "bubble", "bubble"],
+      notes: ["PC=0x10","PC=0x0C","PC=0x08","",""],
+      regs: { IF_ID:"PC=0x10 BNE", ID_EX:"PC=0x0C ADDI", EX_MEM:"rd=2 res=10", MEM_WB:"bubble" },
+      arch: { x1:"10", x2:"0", PC:"0x14" } },
+    { cyc: 2, stages: ["EBREAK (speculative)", "BNE x1, x0, -8", "ADDI x1, x1, -1", "ADD x2, x2, x1", "bubble"],
+      notes: ["PC=0x14 (wrong path)","rs1=x1 rs2=x0","x1 = 10-1 = 9","MEM passthrough",""],
+      regs: { IF_ID:"PC=0x14 EBREAK", ID_EX:"PC=0x10 BNE", EX_MEM:"rd=1 res=9", MEM_WB:"rd=2 data=10" },
+      arch: { x1:"10", x2:"0", PC:"0x18" } },
+    { cyc: 3, stages: ["NOP (wrong path)", "EBREAK (wrong path)", "BNE x1, x0, -8 [TAKEN]", "ADDI x1, x1, -1", "ADD x2, x2, x1"],
+      notes: ["FLUSHED","FLUSHED","EX_MEM->x1=9 (9!=0) -> target=0x08 | FLUSH","MEM passthrough","WB commits x2=10"],
+      regs: { IF_ID:"bubble (flushed)", ID_EX:"bubble (flushed)", EX_MEM:"BNE (no wb)", MEM_WB:"rd=1 data=9" },
+      arch: { x1:"10", x2:"10*", PC:"0x08*" } },
+    { cyc: 4, stages: ["ADD x2, x2, x1", "bubble", "bubble", "BNE x1, x0, -8", "ADDI x1, x1, -1"],
+      notes: ["PC=0x08 refetched","2-cycle penalty #1","2-cycle penalty #2","","WB commits x1=9"],
+      regs: { IF_ID:"PC=0x08 ADD", ID_EX:"bubble", EX_MEM:"bubble", MEM_WB:"BNE" },
+      arch: { x1:"9*", x2:"10", PC:"0x0C" } }
+  ],
+  irq: [
+    { cyc: 1, stages: ["JAL x0, -8", "BNE x12, x13, 8", "ADDI x12, x12, 0", "SW ADC_CTRL", "ADDI x4, x4, 0x701"],
+      notes: ["PC=0x6C","PC=0x64","PC=0x5C","0x40002000","WB commits x4"],
+      regs: { IF_ID:"PC=0x6C JAL", ID_EX:"PC=0x64 BNE", EX_MEM:"rd=12", MEM_WB:"SW ADC_CTRL" },
+      arch: { x12:"0", mstatus:"MIE=1", mtvec:"0x101", mcause:"0", mepc:"0" } },
+    { cyc: 2, stages: ["BNE x12, x13, 8", "JAL x0, -8", "BNE x12, x13, 8", "ADDI x12, x12, 0", "IRQ_ADC_EOC (17) FIRED! [FLUSH]"],
+      notes: ["FLUSHED","FLUSHED","FLUSHED","mepc=0x5C saved!","Jumps mtvec+4*17 = 0x144"],
+      regs: { IF_ID:"bubble (IRQ flush)", ID_EX:"bubble (IRQ flush)", EX_MEM:"bubble (IRQ flush)", MEM_WB:"bubble" },
+      arch: { x12:"0", mstatus:"MIE=0 MPIE=1*", mepc:"0x5C*", mcause:"0x80000011*" } },
+    { cyc: 3, stages: ["JAL x0, 0xBC (vec17)", "bubble", "bubble", "bubble", "bubble"],
+      notes: ["PC=0x144 vector slot 17","","","",""],
+      regs: { IF_ID:"PC=0x144 JAL 0x200", ID_EX:"bubble", EX_MEM:"bubble", MEM_WB:"bubble" },
+      arch: { x12:"0", mstatus:"MIE=0 MPIE=1", mepc:"0x5C", mcause:"0x80000011" } },
+    { cyc: 4, stages: ["LUI x28, 0x40002", "...", "...", "LW x14, 8(x28) (ISR)", "MRET -> mepc (0x5C)"],
+      notes: ["ISR @ 0x200","Reads ADC_CH0_IA","W1C clears EOC","x12++ = 1","Restores MIE=1, PC=0x5C"],
+      regs: { IF_ID:"ISR complete", ID_EX:"MRET", EX_MEM:"rd=12 res=1", MEM_WB:"MRET commit" },
+      arch: { x12:"1*", x14:"2144*", mstatus:"MIE=1*", mepc:"0x5C", PC:"0x5C*" } }
+  ]
+};
+
+let curStep = 0;
+let playTimer = null;
+
+function renderStep() {
+  const key = document.getElementById('scenarioSelect').value;
+  const list = SCENARIOS[key];
+  const st = list[curStep];
+  document.getElementById('simCycleBadge').textContent = `Cycle ${st.cyc} / ${list[list.length - 1].cyc}`;
+
+  const names = ["1. IF", "2. ID", "3. EX", "4. MEM", "5. WB"];
+  document.getElementById('pipeGrid').innerHTML = names.map((nm, i) => {
+    const insn = st.stages[i];
+    const note = st.notes[i] || "";
+    const isBubble = insn === "bubble";
+    let badge = "";
+    if (note.includes("STALL") || insn.includes("STALL")) badge = `<span class="badge-stall">STALL</span>`;
+    else if (note.includes("FLUSH") || insn.includes("FLUSH")) badge = `<span class="badge-flush">FLUSH</span>`;
+    else if (note.includes("FWD")) badge = `<span class="badge-fwd">FORWARD</span>`;
+    return `
+      <div class="stage-box">
+        <h3>${nm}</h3>
+        <div class="stage-insn ${isBubble ? 'badge-bubble' : ''}">${insn}</div>
+        <div class="stage-meta">${note}</div>
+        ${badge}
+      </div>
+    `;
+  }).join('');
+
+  document.getElementById('regStrip').innerHTML = Object.entries(st.regs).map(([k, v]) => `
+    <div class="reg-box"><div class="rtitle">${k}</div><div>${v}</div></div>
+  `).join('');
+
+  document.getElementById('archRegs').innerHTML = Object.entries(st.arch).map(([k, v]) => {
+    const chg = String(v).endsWith('*');
+    return `<span class="arch-pill ${chg ? 'changed' : ''}">${k}=${String(v).replace('*','')}</span>`;
+  }).join('');
+}
+
+function stepSim() {
+  const list = SCENARIOS[document.getElementById('scenarioSelect').value];
+  curStep = (curStep + 1) % list.length;
+  renderStep();
+}
+
+function loadScenario() {
+  if (playTimer) { clearInterval(playTimer); playTimer = null; document.getElementById('playBtn').textContent = 'Auto-Play'; }
+  curStep = 0;
+  renderStep();
+}
+
+function togglePlay() {
+  const btn = document.getElementById('playBtn');
+  if (playTimer) {
+    clearInterval(playTimer); playTimer = null; btn.textContent = 'Auto-Play';
+  } else {
+    btn.textContent = 'Pause';
+    playTimer = setInterval(stepSim, 1100);
+  }
+}
+
+selectNode('stage_ex');
+loadScenario();
+</script>
+</body>
+</html>

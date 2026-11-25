@@ -1,0 +1,40 @@
+# ==============================================================================
+# ESC Hardware Simulator, ADC, PWM & Motor Equation Specification
+# Modify parameters and toggles without touching CPU code!
+# ==============================================================================
+
+# --- Clocks & Time Stepping ---
+cpu_clk_hz             = 50000000
+pwm_clk_mult           = 4
+plant_substep_cycles   = 1
+
+# --- 1-Line Hardware Toggles ---
+# motor_type: 0 = PMSM (sinusoidal BEMF), 1 = BLDC (120-deg trapezoidal BEMF)
+# shunt_mode: 0 = inline phase shunts,    1 = low-side shunts (sampled when AL/BL/CL=1)
+motor_type             = 0
+shunt_mode             = 0
+
+# --- Motor & Inverter Equations (3-phase abc model) ---
+v_bus                  = 24.0
+r_phase                = 0.08
+l_phase                = 0.000035
+ke_bemf                = 0.0042
+pole_pairs             = 7
+j_inertia              = 0.000025
+b_damping              = 0.000005
+load_torque            = 0.0
+plant_noise_sigma      = 0.0
+ocp_current_limit      = 60.0
+
+# --- Behavioural ADC (No analog LPF; Gaussian input noise + bin quantization + delay) ---
+adc_bits               = 12
+adc_conv_cycles_per_ch = 4
+adc_i_max              = 60.0
+adc_v_max              = 30.0
+adc_i_noise_sigma      = 0.15
+adc_v_noise_sigma      = 0.05
+
+# --- Per-Cycle CSV Waveform Logger ---
+csv_log_enabled        = 1
+csv_log_path           = sim_trace.csv
+csv_log_stride         = 10

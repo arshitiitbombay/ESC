@@ -3,6 +3,11 @@
 
 #include "../../cpu/include/bus_if.hpp"
 #include "../../cpu/include/pipeline_regs.hpp"
+#include "hw_spec.hpp"
+#include "motor_plant.hpp"
+#include "periph_adc.hpp"
+#include "periph_comm_tmr.hpp"
+#include "periph_pwm.hpp"
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -39,7 +44,6 @@ public:
     bool read_reg(uint32_t offset, uint32_t& out_data) const;
     bool write_reg(uint32_t offset, uint32_t data);
 
-    // External testbench hooks (simulate ADC/Fault/Trigger pin into CPU)
     void set_input_pin(uint16_t mask, bool high);
     void assert_irq_line(uint8_t irq_id, bool active);
     uint32_t irq_lines() const { return irq_lines_; }
@@ -56,16 +60,22 @@ private:
     std::string uart_log_;
 };
 
-// Top-level SoC Bus interconnecting CPU <-> Memory <-> GPIO/Timers
+// Top-level SoC Bus interconnecting CPU <-> Memory <-> Peripherals <-> Motor Plant
 class BusSystem : public esc::BusIF {
 public:
-    explicit BusSystem(const esc::ChipSpec& spec);
+    explicit BusSystem(const esc::ChipSpec& cpu_spec,
+                       const MotorHwSpec& hw_spec = MotorHwSpec());
 
     void reset();
-    void tick_hw(); // Advances external timers/peripherals 1 clock cycle
+    void tick_hw(); // Advances PWM, ADC, Timers, Motor Plant, and CSV logger by 1 CPU clock
 
-    MemRamRom& ram_rom() { return mem_; }
-    GpioPort&  gpio()    { return gpio_; }
+    MemRamRom&     ram_rom()  { return mem_; }
+    GpioPort&      gpio()     { return gpio_; }
+    PeriphPwm&     pwm()      { return pwm_; }
+    PeriphAdc&     adc()      { return adc_; }
+    PeriphCommTmr& comm_tmr() { return comm_tmr_; }
+    MotorPlant&    plant()    { return plant_; }
+    CsvLogger&     logger()   { return logger_; }
 
     bool read_imem_burst(uint32_t addr, uint32_t* out_words, int count, int& out_latency) override;
     bool read_data(uint32_t addr, uint8_t width_bytes, uint32_t& out_data, int& out_latency) override;
@@ -73,13 +83,19 @@ public:
     uint32_t sample_irqs() const override;
 
 private:
-    esc::ChipSpec spec_;
+    esc::ChipSpec cpu_spec_;
+    MotorHwSpec   hw_spec_;
     MemRamRom     mem_;
     GpioPort      gpio_;
+    PeriphPwm     pwm_;
+    PeriphAdc     adc_;
+    PeriphCommTmr comm_tmr_;
+    MotorPlant    plant_;
+    CsvLogger     logger_;
 
-    // Minimal SYS_TIMER (MTIME / MTIMECMP) at 0x4000_0000
-    uint64_t mtime_    = 0;
-    uint64_t mtimecmp_ = 0xFFFFFFFFFFFFFFFFULL;
+    uint64_t      hw_cycle_ = 0;
+    uint64_t      mtime_    = 0;
+    uint64_t      mtimecmp_ = 0xFFFFFFFFFFFFFFFFULL;
 };
 
 } // namespace hw

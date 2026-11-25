@@ -1,6 +1,8 @@
 #include "../../cpu/include/cpu.hpp"
 #include "../include/bus_system.hpp"
+#include "../include/validation_suite.hpp"
 #include <cassert>
+#include <cmath>
 #include <cstdint>
 #include <iostream>
 #include <vector>
@@ -500,6 +502,117 @@ static void test_illegal_opcodes_and_corner_hazards() {
     std::cout << "[PASS] Test 7 (Unlisted Opcodes/Funct7/CSR, CSR->CSR Fwd, In-Flight Burst IRQ mepc)\n";
 }
 
+// Test 8: PMSM Closed-Loop Hardware Flow (RISC-V -> PWM3PH -> MotorPlant -> ADC -> IRQ_ADC_EOC -> CSV)
+static void test_pmsm_pwm_motor_adc(const esc::ChipSpec& cpu_spec, const hw::MotorHwSpec& base_hw) {
+    using namespace asm32;
+    hw::MotorHwSpec hw_spec = base_hw;
+    hw_spec.motor_type = hw::MotorType::PMSM;
+    hw_spec.shunt_mode = hw::ShuntMode::INLINE;
+
+    hw::BusSystem bus(cpu_spec, hw_spec);
+    esc::RiscvCPU cpu(bus, cpu_spec);
+    if (hw_spec.csv_log_enabled) {
+        bus.logger().open(hw_spec.csv_log_path, hw_spec.csv_log_stride);
+    }
+
+    std::vector<uint32_t> main_prog = {
+        ADDI(1, 0, 0x101),               // 0x00: mtvec = 0x100 | vectored
+        CSRRW(0, esc::CSR_MTVEC, 1),     // 0x04
+        LUI(2, 0x00020),                 // 0x08: 1 << 17 (IRQ_ADC_EOC)
+        CSRRW(0, esc::CSR_MIE, 2),       // 0x0C
+        CSRRSI(0, esc::CSR_MSTATUS, 8),  // 0x10: MIE = 1
+
+        LUI(3, 0x40001),                 // 0x14: PWM3PH base
+        ADDI(4, 0, 1250),                // 0x18: 80 kHz center-aligned @ 200 MHz
+        SW(4, 3, 0x04),                  // 0x1C: PWM_PERIOD
+        ADDI(4, 0, 10),                  // 0x20
+        SW(4, 3, 0x08),                  // 0x24: PWM_DEADTIME
+        ADDI(4, 0, 800),                 // 0x28
+        SW(4, 3, 0x0C),                  // 0x2C: PWM_DUTY_A
+        ADDI(4, 0, 500),                 // 0x30
+        SW(4, 3, 0x10),                  // 0x34: PWM_DUTY_B
+        SW(4, 3, 0x14),                  // 0x38: PWM_DUTY_C
+        ADDI(4, 0, 0x3F),                // 0x3C
+        SW(4, 3, 0x18),                  // 0x40: PWM_OUT_MASK = 0x3F
+
+        LUI(5, 0x40002),                 // 0x44: ADC base
+        LUI(4, 0x00010),                 // 0x48: bit 16 (EOC_IRQ_EN)
+        ADDI(4, 4, 0x701),               // 0x4C: CH_MASK = 0x07 (Ia,Ib,Ic) | HW_TRIG_EN
+        SW(4, 5, 0x00),                  // 0x50: ADC_CTRL
+
+        ADDI(4, 0, 0x5),                 // 0x54: EN | ADC_TRIG_EN
+        SW(4, 3, 0x00),                  // 0x58: PWM_CTRL
+
+        ADDI(12, 0, 0),                  // 0x5C: x12 = ADC ISR count
+        ADDI(13, 0, 3),                  // 0x60: stop after 3 ADC interrupts
+        BNE(12, 13, 8),                  // 0x64: if x12 != 3 -> 0x6C
+        EBREAK(),                        // 0x68
+        JAL(0, -8)                       // 0x6C -> 0x64
+    };
+
+    std::vector<uint32_t> vec17 = { JAL(0, 0x200 - 0x144) };
+    std::vector<uint32_t> isr = {
+        LUI(28, 0x40002),                // 0x200: ADC base
+        LW(14, 28, 0x08),                // x14 = ADC_CH0_IA
+        LW(15, 28, 0x0C),                // x15 = ADC_CH1_IB
+        ADDI(29, 0, 1),
+        SW(29, 28, 0x04),                // W1C EOC_FLAG
+        ADDI(12, 12, 1),                 // x12++
+        MRET()
+    };
+
+    bus.ram_rom().load_imem_words(main_prog, 0x000);
+    bus.ram_rom().load_imem_words(vec17, 0x144);
+    bus.ram_rom().load_imem_words(isr, 0x200);
+
+    bus.plant().set_mechanical_state(0.2, 0.0);
+    run_until_halt(cpu, bus, 10000);
+    bus.logger().close();
+
+    assert(cpu.state().halted);
+    assert(cpu.state().regs[12] == 3);
+    assert(cpu.state().regs[14] > 2048); // Positive Ia sensed by ADC (> midpoint 2048)
+    assert(bus.plant().state().ia > 0.5);
+    std::cout << "[PASS] Test 8 (PMSM PWM->Motor->ADC IRQ->CSV) | ia=" << bus.plant().state().ia
+              << "A adc_ia=" << cpu.state().regs[14] << " rpm=" << bus.plant().rpm()
+              << " cycles=" << cpu.state().csr.mcycle << "\n";
+}
+
+// Test 9: BLDC 6-Step Floating Phase (Hi-Z) Authentic BEMF + Low-Side Shunt Toggle
+static void test_bldc_hiz_and_shunt_toggle(const esc::ChipSpec& cpu_spec, const hw::MotorHwSpec& base_hw) {
+    hw::MotorHwSpec hw_spec = base_hw;
+    hw_spec.motor_type = hw::MotorType::BLDC;
+    hw_spec.shunt_mode = hw::ShuntMode::LOW_SIDE;
+
+    hw::BusSystem bus(cpu_spec, hw_spec);
+    bus.plant().set_mechanical_state(0.05, 1000.0); // ~9549 RPM
+
+    int lat = 0;
+    bus.write_data(0x40001004u, 4, 1250, lat); // PWM_PERIOD
+    bus.write_data(0x40001008u, 4, 10,   lat); // PWM_DEADTIME
+    bus.write_data(0x4000100Cu, 4, 800,  lat); // DUTY_A
+    bus.write_data(0x40001010u, 4, 0,    lat); // DUTY_B (low-side ON)
+    bus.write_data(0x40001018u, 4, 0x07, lat); // OUT_MASK: C=00 (Hi-Z), B=01 (BL only), A=11 (AH+AL)
+    bus.write_data(0x40001000u, 4, 0x5,  lat); // EN | ADC_TRIG_EN
+    bus.write_data(0x40002000u, 4, 0x7F01, lat); // ADC HW_TRIG_EN
+
+    for (int i = 0; i < 2000; ++i) {
+        bus.tick_hw();
+    }
+
+    const hw::MotorState& ms = bus.plant().state();
+    assert(std::abs(ms.ic) < 1e-3);
+    assert(ms.vc > 1.0 && ms.vc < hw_spec.v_bus - 1.0);
+    assert(ms.ia > 0.5 && ms.ib < -0.5);
+
+    uint32_t adc_vc = 0;
+    bus.read_data(0x40002020u, 4, adc_vc, lat);
+    assert(adc_vc > 100 && adc_vc < 4000);
+
+    std::cout << "[PASS] Test 9 (BLDC 6-Step Hi-Z Floating BEMF + Low-Side Shunt) | ia="
+              << ms.ia << "A ic=" << ms.ic << "A vc=" << ms.vc << "V (adc_vc=" << adc_vc << ")\n";
+}
+
 int main() {
     esc::ChipSpec spec;
     if (!esc::load_chip_spec("spec/chip_spec.txt", spec)) {
@@ -508,6 +621,17 @@ int main() {
         std::cout << "[INFO] Loaded spec/chip_spec.txt (imem_lat=" << spec.imem_latency_cycles
                   << ", burst=" << spec.imem_burst_words
                   << ", accel_dsp=" << spec.accel_dsp_enabled << ")\n";
+    }
+
+    hw::MotorHwSpec hw_spec;
+    if (!hw::load_motor_hw_spec("spec/motor_spec.txt", hw_spec)) {
+        std::cout << "[INFO] Using built-in default MotorHwSpec (spec/motor_spec.txt not in CWD)\n";
+    } else {
+        std::cout << "[INFO] Loaded spec/motor_spec.txt (cpu_clk=" << (hw_spec.cpu_clk_hz / 1e6)
+                  << " MHz, pwm_mult=" << hw_spec.pwm_clk_mult
+                  << ", motor=" << (hw_spec.motor_type == hw::MotorType::PMSM ? "PMSM" : "BLDC")
+                  << ", shunt=" << (hw_spec.shunt_mode == hw::ShuntMode::INLINE ? "INLINE" : "LOW_SIDE")
+                  << ")\n";
     }
 
     test_hazards_and_rv32im(spec);
@@ -523,6 +647,13 @@ int main() {
     test_mem_stall_jalr_and_x0();
     test_exceptions_and_wfi();
     test_illegal_opcodes_and_corner_hazards();
+    test_pmsm_pwm_motor_adc(spec, hw_spec);
+    test_bldc_hiz_and_shunt_toggle(spec, hw_spec);
+
+    hw::run_trace_analyzer_audit();
+    hw::run_all_57_instructions_suite();
+    hw::run_lockstep_random_fuzzer();
+    hw::run_foc_q15_benchmark_validation();
 
     std::cout << "\nALL EMULATOR TESTS PASSED.\n";
     return 0;

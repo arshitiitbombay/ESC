@@ -1,0 +1,28 @@
+# ==============================================================================
+# ESC RISC-V CPU & Memory Cycle Specification
+# Modify latencies, burst fetch buffer, and EX accelerators without recompiling!
+# ==============================================================================
+
+# --- Instruction Fetch (IF) & Prefetch Buffer ---
+imem_latency_cycles = 1
+imem_burst_words    = 4
+fetch_buffer_depth  = 8
+
+# --- Data Memory & MMIO Latencies ---
+dmem_read_cycles    = 1
+dmem_write_cycles   = 1
+mmio_read_cycles    = 1
+mmio_write_cycles   = 1
+
+# --- Execute (EX) Unit Latencies ---
+ex_alu_cycles       = 1
+ex_mul_cycles       = 2
+ex_div_cycles       = 32
+ex_csr_cycles       = 1
+
+# --- Custom-0 Execute Accelerators ---
+# accel_dsp_enabled: 0 = disabled (raises Illegal Instruction), 1 = enabled
+# accel_dsp_lanes:   number of parallel MAC/clamp operations per cycle (1..4)
+accel_dsp_enabled   = 1
+accel_dsp_cycles    = 1
+accel_dsp_lanes     = 2

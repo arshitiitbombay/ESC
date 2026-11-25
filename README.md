@@ -1,5 +1,6 @@
 # ESC
-1. Emulation of the microprocessor on board a ESC 
+1. Emulation of the microprocessor on board a ESC
+   - Look for index.html in explanation for a detailed overview
 
 ## Progress :
 
